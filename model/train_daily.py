@@ -1,15 +1,14 @@
 """
-Daily IPCA training: monthly characteristics (forward-filled) + daily returns.
+Daily IPCA training with daily or monthly characteristics + daily returns.
 
-This follows the Kelly, Pruitt & Su (2019) standard approach:
-- Characteristics z_{i,t-1} computed at month-end, lagged 1 month
-- Forward-filled to every trading day within the month
-- IPCA estimated on the full daily panel
-- Latent factors f_d estimated at daily frequency
+Supports two characteristic frequencies:
+  --char-freq daily    (default) True daily characteristics from output/factors/daily/
+  --char-freq monthly  Forward-filled monthly characteristics (legacy)
 
 Usage:
     python -m model.train_daily
     python -m model.train_daily --chars extended
+    python -m model.train_daily --char-freq monthly  # legacy forward-fill
 """
 
 import os
@@ -27,10 +26,11 @@ from data_utils import DataManager
 from model.ipca import IPCA
 
 
-def prepare_daily_panel(dm, char_cols):
+def prepare_daily_panel(dm, char_cols, char_freq="daily"):
     """Load and prepare the daily panel."""
-    print("  Loading daily panel (monthly chars + daily returns)...")
-    panel = dm.get_daily_panel(chars=char_cols)
+    freq_label = "daily" if char_freq == "daily" else "monthly (forward-filled)"
+    print(f"  Loading daily panel ({freq_label} chars + daily returns)...")
+    panel = dm.get_daily_panel(chars=char_cols, char_freq=char_freq)
     char_cols_available = [c for c in char_cols if c in panel.columns]
 
     print(f"  Panel shape: {panel.shape}")
@@ -167,6 +167,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--chars", default="baseline",
                         choices=["baseline", "extended", "all"])
+    parser.add_argument("--char-freq", default="daily",
+                        choices=["daily", "monthly"],
+                        help="Characteristic frequency (default: daily)")
     parser.add_argument("--k", type=int, default=None,
                         help="Train a single K (default: train K=1,2,3)")
     args = parser.parse_args()
@@ -181,13 +184,15 @@ def main():
     print("=" * 60)
     print("Daily IPCA Training — Commodity Futures")
     print(f"  Characteristic set: {args.chars} ({len(char_cols)} chars)")
+    print(f"  Characteristic freq: {args.char_freq}")
     print("=" * 60)
 
     dm = DataManager()
 
     # ── Step 1: Prepare daily panel ──
     print("\n[Step 1] Loading daily panel...")
-    panel, char_cols_available = prepare_daily_panel(dm, char_cols)
+    panel, char_cols_available = prepare_daily_panel(dm, char_cols,
+                                                      char_freq=args.char_freq)
 
     returns, characteristics, time_ids, entity_ids = panel_to_arrays(
         panel, char_cols_available

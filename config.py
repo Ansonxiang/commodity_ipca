@@ -45,6 +45,8 @@ MIN_HISTORY_MONTHS = 12      # minimum months of history for a commodity to ente
 
 # ── Output paths ──
 FACTOR_OUTPUT_DIR = os.path.join(PROJECT_ROOT, "output", "factors")
+DAILY_FACTOR_OUTPUT_DIR = os.path.join(PROJECT_ROOT, "output", "factors", "daily")
 MODEL_OUTPUT_DIR = os.path.join(PROJECT_ROOT, "output", "model")
 os.makedirs(FACTOR_OUTPUT_DIR, exist_ok=True)
+os.makedirs(DAILY_FACTOR_OUTPUT_DIR, exist_ok=True)
 os.makedirs(MODEL_OUTPUT_DIR, exist_ok=True)

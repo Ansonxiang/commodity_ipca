@@ -757,9 +757,18 @@ cat output/model/char_significance.csv
 cat output/model/sharpe_ratios.csv
 cat output/model/walkforward_monthly_r2.csv
 
-# 5. 日度 IPCA（月度特征 forward-fill + 日度收益）
-python -m model.train_daily             # 日度训练 + 单次切分 OOS
-python -m model.walkforward_daily       # 日度 Walk-Forward
+# 5. 日度 IPCA
+
+## 5a. 日度因子计算（真实日度特征）
+python -m factor.compute_all_daily        # 计算 16 个日度因子 → output/factors/daily/
+
+## 5b. 日度 IPCA（真实日度特征，推荐）
+python -m model.train_daily               # 默认 --char-freq daily
+python -m model.walkforward_daily         # 默认 --char-freq daily
+
+## 5c. 日度 IPCA（月度 forward-fill，legacy）
+python -m model.train_daily --char-freq monthly
+python -m model.walkforward_daily --char-freq monthly
 
 # 6. 查看日度结果
 cat output/model/daily/training_summary.csv
@@ -805,8 +814,9 @@ cat output/model/daily/walkforward_monthly_r2.csv
 | Extended K=3 restricted (全样本，月度) | ~0.332 | ~0.199 |
 | Baseline K=3 restricted (样外单次切分，月度) | ~0.236 | ~0.117 |
 | Baseline K=3 restricted (Walk-Forward，月度) | ~0.220 | ~0.092 |
-| Baseline K=3 restricted (全样本，**日度**) | ~0.180 | ~0.099 |
-| Baseline K=3 restricted (样外单次切分，**日度**) | ~0.150 | ~0.150 |
-| Baseline K=3 restricted (Walk-Forward，**日度**) | ~0.164 | ~0.164 |
+| Baseline K=3 restricted (全样本，**日度 V1 forward-fill**) | ~0.180 | ~0.099 |
+| Baseline K=3 restricted (全样本，**日度 V2 真实日度**) | ~0.178 | ~0.098 |
+| Baseline K=3 restricted (样外单次切分，**日度 V2**) | ~0.151 | ~0.151 |
+| Baseline K=3 restricted (Walk-Forward，**日度 V2**) | ~0.164 | ~0.164 |
 
 > 注: 由于 ALS 初始化依赖 PCA（特征分解结果可能因 LAPACK 版本略有不同），不同环境下的结果可能存在微小差异，但数量级和趋势应完全一致。

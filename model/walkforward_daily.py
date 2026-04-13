@@ -2,13 +2,14 @@
 Walk-forward validation for daily IPCA.
 
 Expanding-window approach:
-- Characteristics are monthly (forward-filled to daily), lagged 1 month
+- Characteristics can be daily or monthly (forward-filled), lagged appropriately
 - Gamma_beta re-estimated every `step_months` months on [start, t-1]
 - Latent factor f_d re-estimated each trading day via cross-sectional OLS
 
 Usage:
     python -m model.walkforward_daily
     python -m model.walkforward_daily --step 6 --min-train 60
+    python -m model.walkforward_daily --char-freq monthly  # legacy
 """
 
 import os
@@ -29,7 +30,8 @@ from model.ipca import IPCA
 warnings.filterwarnings("ignore", category=RuntimeWarning)
 
 
-def run_walkforward_daily(dm, char_cols, K=3, step_months=12, min_train_months=60):
+def run_walkforward_daily(dm, char_cols, K=3, step_months=12, min_train_months=60,
+                          char_freq="daily"):
     """
     Walk-forward on daily data.
 
@@ -39,8 +41,10 @@ def run_walkforward_daily(dm, char_cols, K=3, step_months=12, min_train_months=6
         Re-estimate Gamma_beta every N months.
     min_train_months : int
         Minimum training window in months before first prediction.
+    char_freq : str
+        'daily' or 'monthly' (forward-fill).
     """
-    panel = dm.get_daily_panel(chars=char_cols)
+    panel = dm.get_daily_panel(chars=char_cols, char_freq=char_freq)
     char_cols_avail = [c for c in char_cols if c in panel.columns]
 
     panel = panel.sort_values(["date"]).reset_index(drop=True)
@@ -164,6 +168,9 @@ def main():
                         help="Number of latent factors (default: 3)")
     parser.add_argument("--chars", default="baseline",
                         choices=["baseline", "extended", "all"])
+    parser.add_argument("--char-freq", default="daily",
+                        choices=["daily", "monthly"],
+                        help="Characteristic frequency (default: daily)")
     args = parser.parse_args()
 
     char_map = {
@@ -176,7 +183,7 @@ def main():
     print("=" * 65)
     print("Daily Walk-Forward IPCA Validation")
     print(f"  K={args.k}, step={args.step}m, min_train={args.min_train}m")
-    print(f"  Characteristics: {args.chars}")
+    print(f"  Characteristics: {args.chars}, freq: {args.char_freq}")
     print("=" * 65)
 
     dm = DataManager()
@@ -184,6 +191,7 @@ def main():
         dm, char_cols, K=args.k,
         step_months=args.step,
         min_train_months=args.min_train,
+        char_freq=args.char_freq,
     )
 
     # Save

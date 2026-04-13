@@ -209,38 +209,69 @@ class DataManager:
 
         return monthly
 
-    def get_daily_panel(self, chars: list[str] | None = None) -> pd.DataFrame:
+    def get_daily_panel(self, chars: list[str] | None = None,
+                        char_freq: str = "monthly") -> pd.DataFrame:
         """
-        Build a daily panel: daily excess returns + monthly characteristics
-        (forward-filled within each month).
+        Build a daily panel: daily excess returns + characteristics.
 
-        Monthly characteristics are already lagged by 1 month via get_monthly_panel(),
-        so the characteristics for trading days in month t come from month t-1.
+        Args:
+            chars: list of characteristic names, or None for BASELINE_CHARS
+            char_freq: 'monthly' — forward-fill monthly chars (legacy);
+                       'daily'   — load daily-frequency chars from output/factors/daily/
 
         Returns:
             DataFrame [date, year_month, symbol, excess_ret, char1, char2, ...]
         """
+        if chars is None:
+            chars = config.BASELINE_CHARS
+
+        if char_freq == "daily":
+            return self._build_daily_panel_daily_chars(chars)
+        return self._build_daily_panel_monthly_chars(chars)
+
+    def _build_daily_panel_monthly_chars(self, chars: list[str]) -> pd.DataFrame:
+        """Daily panel with monthly chars forward-filled (legacy approach)."""
         daily = self.get_daily_returns()[["date", "symbol", "excess_ret"]].copy()
         daily["year_month"] = daily["date"].dt.to_period("M").astype(str)
 
-        # Get monthly chars (already lagged + preprocessed)
-        if chars is None:
-            chars = config.BASELINE_CHARS
         monthly_panel = self.get_monthly_panel(chars=chars, lag_chars=True)
         char_cols = [c for c in chars if c in monthly_panel.columns]
-
-        # Preprocess
         monthly_panel = self.preprocess_characteristics(monthly_panel, char_cols)
 
-        # Keep only the join keys + characteristics
         monthly_chars = monthly_panel[["year_month", "symbol"] + char_cols].copy()
-
-        # Merge: each trading day gets its month's (lagged) characteristics
         panel = daily.merge(monthly_chars, on=["year_month", "symbol"], how="inner")
         panel = panel.dropna(subset=["excess_ret"] + char_cols).reset_index(drop=True)
         panel = panel.sort_values(["symbol", "date"]).reset_index(drop=True)
-
         return panel
+
+    def _build_daily_panel_daily_chars(self, chars: list[str]) -> pd.DataFrame:
+        """Daily panel with true daily-frequency characteristics."""
+        daily = self.get_daily_returns()[["date", "symbol", "excess_ret"]].copy()
+        daily = daily.sort_values(["symbol", "date"]).reset_index(drop=True)
+
+        # Load daily factor parquets
+        daily_factor_dir = config.DAILY_FACTOR_OUTPUT_DIR
+        char_cols = []
+        for char_name in chars:
+            fpath = os.path.join(daily_factor_dir, f"{char_name}.parquet")
+            if os.path.exists(fpath):
+                fdf = pd.read_parquet(fpath)
+                fdf["date"] = pd.to_datetime(fdf["date"])
+                daily = daily.merge(fdf, on=["date", "symbol"], how="left")
+                char_cols.append(char_name)
+
+        # Lag all characteristics by 1 trading day: z_{i,d-1} predicts r_{i,d}
+        daily = daily.sort_values(["symbol", "date"])
+        daily[char_cols] = daily.groupby("symbol")[char_cols].shift(1)
+
+        # Preprocess per day (winsorize + cross-sectional rank)
+        daily = self.preprocess_characteristics(daily, char_cols, time_col="date")
+
+        # Drop NaN and finalize
+        daily = daily.dropna(subset=["excess_ret"] + char_cols).reset_index(drop=True)
+        daily["year_month"] = daily["date"].dt.to_period("M").astype(str)
+        daily = daily.sort_values(["symbol", "date"]).reset_index(drop=True)
+        return daily
 
     # ──────────────────── Preprocessing ────────────────────
 
@@ -252,36 +283,36 @@ class DataManager:
         return series.clip(lower, upper)
 
     @staticmethod
-    def cross_sectional_rank(df: pd.DataFrame, char_cols: list[str]) -> pd.DataFrame:
+    def cross_sectional_rank(df: pd.DataFrame, char_cols: list[str],
+                             time_col: str = "year_month") -> pd.DataFrame:
         """
-        Cross-sectional rank normalization per month (as in the paper).
-        Transforms each characteristic to a [0, 1] rank within each month.
+        Cross-sectional rank normalization per time period (as in the paper).
+        Transforms each characteristic to a [0, 1] rank within each period.
         """
         result = df.copy()
         for col in char_cols:
             if col in result.columns:
-                result[col] = result.groupby("year_month")[col].transform(
+                result[col] = result.groupby(time_col)[col].transform(
                     lambda x: x.rank(pct=True) if x.notna().sum() > 2 else x
                 )
         return result
 
     @staticmethod
     def preprocess_characteristics(df: pd.DataFrame, char_cols: list[str],
-                                    winsorize_pct: float = 0.01) -> pd.DataFrame:
+                                    winsorize_pct: float = 0.01,
+                                    time_col: str = "year_month") -> pd.DataFrame:
         """
         Full characteristic preprocessing pipeline (paper Section 5.3):
-        1. Winsorize
+        1. Winsorize within each time period
         2. Cross-sectional rank normalization
         """
         result = df.copy()
         for col in char_cols:
             if col in result.columns:
-                # Winsorize within each month
-                result[col] = result.groupby("year_month")[col].transform(
+                result[col] = result.groupby(time_col)[col].transform(
                     lambda x: DataManager.winsorize(x, winsorize_pct)
                 )
-        # Cross-sectional rank
-        result = DataManager.cross_sectional_rank(result, char_cols)
+        result = DataManager.cross_sectional_rank(result, char_cols, time_col=time_col)
         return result
 
     # ──────────────────── Train / Test split ────────────────────
