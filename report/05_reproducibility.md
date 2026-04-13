@@ -610,20 +610,61 @@ $$\Delta R^2 = R^2_{unrestricted} - R^2_{restricted}$$
 
 ## 9. Step 6: 样外验证与可观测因子比较
 
-### 9.1 训练集/测试集划分
+### 9.1 两种样外验证方法
 
-| 集合 | 时间范围 | 用途 |
-|------|---------|------|
-| 训练集 | < 2020-01 | 模型估计 |
-| 测试集 | ≥ 2020-01 | 样外验证 |
+#### 方法 A: 单次切分 (Single Split)
 
-### 9.2 样外 R² 计算
+| 集合 | 时间范围 |
+|------|---------|
+| 训练集 | < 2020-01 |
+| 测试集 | ≥ 2020-01 |
 
 1. 用训练集数据估计 $\hat{\Gamma}_\beta$
-2. 在测试集中，用训练集得到的 $\hat{\Gamma}_\beta$ 和测试集的特征 $Z_t^{test}$，通过横截面 OLS 估计测试期的因子:
-$$\hat{f}_t^{OOS} = [(Z_t^{test} \hat{\Gamma}_\beta)' (Z_t^{test} \hat{\Gamma}_\beta) + \lambda I]^{-1} (Z_t^{test} \hat{\Gamma}_\beta)' r_t^{test}$$
-3. 预测: $\hat{r}_{i,t}^{OOS} = z_{i,t}' \hat{\Gamma}_\beta \hat{f}_t^{OOS}$
-4. 计算 Total R² 和 Predictive R²
+2. 对测试期每个月 $t$，用训练集的 $\hat{\Gamma}_\beta$ + 当月横截面 OLS 估计 $\hat{f}_t^{OOS}$:
+$$\hat{f}_t^{OOS} = [(Z_t \hat{\Gamma}_\beta)' (Z_t \hat{\Gamma}_\beta) + \lambda I]^{-1} (Z_t \hat{\Gamma}_\beta)' r_t$$
+3. 预测: $\hat{r}_{i,t} = z_{i,t}' \hat{\Gamma}_\beta \hat{f}_t^{OOS}$
+
+```bash
+python -m model.validate
+```
+
+#### 方法 B: 滚动扩展窗口 Walk-Forward (严格无前视偏差)
+
+对每个预测月 $t$（从训练起始 + min_train_months 之后开始）：
+
+1. 用 $[start, t-1]$ 所有数据重新训练 IPCA，得到 $\hat{\Gamma}_\beta(t)$（每 `step` 个月重新估计一次）
+2. 用 $\hat{\Gamma}_\beta(t)$ + 月 $t$ 横截面 OLS 估计 $\hat{f}_t$
+3. 预测月 $t$ 的收益，记录残差
+
+| 参数 | 默认值 | 含义 |
+|------|--------|------|
+| `--min-train` | 60 | 最小训练窗口（月） |
+| `--step` | 12 | Γ_β 重新估计频率（月） |
+| `--k` | 3 | 潜在因子数 |
+
+```bash
+python -m model.walkforward                    # 默认: step=12, min-train=60
+python -m model.walkforward --step 1           # 最严格: 每月重新训练（慢）
+python -m model.walkforward --step 6           # 每半年重新训练
+```
+
+**汇总 R²**:
+
+$$R^2_{WF,total} = 1 - \frac{\sum_{t,i}(r_{i,t} - \hat{r}_{i,t})^2}{\sum_{t,i}(r_{i,t} - \bar{r})^2}$$
+
+$$R^2_{WF,pred} = 1 - \frac{\sum_t \sum_i(r_{i,t} - \hat{r}_{i,t})^2}{\sum_t \sum_i(r_{i,t} - \bar{r}_t)^2}$$
+
+**实验结果 (Baseline K=3, step=12)**:
+
+| 方法 | 评估期 | Total R² | Predictive R² |
+|------|--------|---------|--------------|
+| 单次切分 | 2020-01 ~ 2026-03 | 0.231 | 0.111 |
+| Walk-Forward | 2008-01 ~ 2026-03 | 0.242 | 0.117 |
+
+Walk-Forward 输出文件:
+- `output/model/walkforward_results.pkl` — 完整结果
+- `output/model/walkforward_monthly_r2.csv` — 逐月 Predictive R² 时间序列
+- `output/model/walkforward_gamma_history.csv` — 每次 Γ_β 重估的训练 R²
 
 ### 9.3 可观测因子构建
 
@@ -684,14 +725,18 @@ python factor/compute_all.py
 # 2. 训练 IPCA 模型（耗时约 2-5 分钟）
 python -m model.train
 
-# 3. 运行样外验证（耗时约 2-3 分钟）
+# 3a. 单次切分样外验证（耗时约 2-3 分钟）
 python -m model.validate
+
+# 3b. 滚动训练 Walk-Forward 验证（耗时约 2-5 分钟，step=12）
+python -m model.walkforward
 
 # 4. 查看结果
 cat output/model/training_summary.csv
 cat output/model/alpha_test.csv
 cat output/model/char_significance.csv
 cat output/model/sharpe_ratios.csv
+cat output/model/walkforward_monthly_r2.csv
 ```
 
 ---
