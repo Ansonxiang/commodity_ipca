@@ -167,13 +167,17 @@ class DataManager:
 
     # ──────────────────── Panel construction ────────────────────
 
-    def get_monthly_panel(self, chars: list[str] | None = None) -> pd.DataFrame:
+    def get_monthly_panel(self, chars: list[str] | None = None,
+                          lag_chars: bool = True) -> pd.DataFrame:
         """
         Build the full monthly panel: returns + characteristics.
         Loads pre-computed factor files from output/factors/.
 
         Args:
             chars: list of characteristic names to include, or None for all available
+            lag_chars: if True (default), lag all characteristics by 1 month so that
+                z_{i,t-1} predicts r_{i,t} — the correct IPCA convention.
+                Set to False only for diagnostic purposes.
         Returns:
             DataFrame [year_month, symbol, excess_ret, char1, char2, ...]
         """
@@ -193,6 +197,15 @@ class DataManager:
                     fdf["year_month"] = fdf["year_month"].astype(str)
                     monthly["year_month"] = monthly["year_month"].astype(str)
                     monthly = monthly.merge(fdf, on=["year_month", "symbol"], how="left")
+
+        if lag_chars:
+            # Lag all characteristics by 1 month within each symbol:
+            # z_{i,t-1} (known at start of month t) predicts r_{i,t}
+            char_cols = [c for c in monthly.columns
+                         if c not in ("year_month", "symbol", "excess_ret",
+                                      "ret", "n_days", "first_settle", "last_settle")]
+            monthly = monthly.sort_values(["symbol", "year_month"])
+            monthly[char_cols] = monthly.groupby("symbol")[char_cols].shift(1)
 
         return monthly
 

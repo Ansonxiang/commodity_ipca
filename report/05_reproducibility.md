@@ -449,7 +449,26 @@ $$z_{i,t}^{rank} = \frac{\text{rank}(z_{i,t}^{win} \text{ among } \{z_{j,t}^{win
 - 仅当月内有 >2 个非缺失观测时才计算
 - 排序消除了不同因子量纲和分布的差异
 
-### 6.3 缺失值处理
+### 6.3 特征时序滞后（关键）
+
+IPCA 模型的正确定义是用 $z_{i,t-1}$（$t-1$ 期末已知的特征）预测 $r_{i,t}$（$t$ 期的收益）：
+
+$$r_{i,t} = z_{i,t-1}' \Gamma_\beta f_t + \varepsilon_{i,t}$$
+
+因子文件中，某特征的 `year_month=t` 对应该月末计算的值（如 BASIS、IVOL 用的是当月末价格/波动率）。如果不做滞后直接 merge，则等价于用当月末信息预测当月收益，存在**前视偏差**。
+
+实现中 `get_monthly_panel(lag_chars=True)`（默认）会在每个品种内将所有特征列向后位移1期：
+
+```python
+panel = dm.get_monthly_panel(chars=["MOM12", "CTR36", "ES", "IVOL"])
+# lag_chars=True 是默认值，自动完成以下操作：
+# char_cols = [c for c in panel.columns if c not in ("year_month","symbol","excess_ret",...)]
+# panel[char_cols] = panel.groupby("symbol")[char_cols].shift(1)
+```
+
+即面板中 `year_month=t` 行的特征值，实际来自 `year_month=t-1`（上月末已知）。
+
+### 6.4 缺失值处理
 
 - 在 winsorize 和 rank 之后，丢弃在 `excess_ret` 或**任何**所选特征中有缺失值的观测
 - 这意味着面板是非平衡的（unbalanced panel）
@@ -658,8 +677,8 @@ $$R^2_{WF,pred} = 1 - \frac{\sum_t \sum_i(r_{i,t} - \hat{r}_{i,t})^2}{\sum_t \su
 
 | 方法 | 评估期 | Total R² | Predictive R² |
 |------|--------|---------|--------------|
-| 单次切分 | 2020-01 ~ 2026-03 | 0.231 | 0.111 |
-| Walk-Forward | 2008-01 ~ 2026-03 | 0.242 | 0.117 |
+| 单次切分 | 2020-01 ~ 2026-03 | 0.236 | 0.117 |
+| Walk-Forward | 2008-01 ~ 2026-03 | 0.220 | 0.092 |
 
 Walk-Forward 输出文件:
 - `output/model/walkforward_results.pkl` — 完整结果
@@ -774,9 +793,10 @@ cat output/model/walkforward_monthly_r2.csv
 
 | 模型 | 总 R² | 预测 R² |
 |------|-------|---------|
-| Baseline K=3 restricted (全样本) | ~0.269 | ~0.141 |
-| Extended K=3 restricted (全样本) | ~0.327 | ~0.196 |
-| Baseline K=3 restricted (样外) | ~0.231 | ~0.111 |
-| Extended K=3 restricted (样外) | ~0.263 | — |
+| Baseline K=3 restricted (全样本) | ~0.265 | ~0.137 |
+| Extended K=3 restricted (全样本) | ~0.332 | ~0.199 |
+| Baseline K=3 restricted (样外单次切分) | ~0.236 | ~0.117 |
+| Baseline K=3 restricted (Walk-Forward) | ~0.220 | ~0.092 |
+| Extended K=3 restricted (样外单次切分) | ~0.249 | ~0.251 |
 
 > 注: 由于 ALS 初始化依赖 PCA（特征分解结果可能因 LAPACK 版本略有不同），不同环境下的结果可能存在微小差异，但数量级和趋势应完全一致。
