@@ -756,6 +756,14 @@ cat output/model/alpha_test.csv
 cat output/model/char_significance.csv
 cat output/model/sharpe_ratios.csv
 cat output/model/walkforward_monthly_r2.csv
+
+# 5. 日度 IPCA（月度特征 forward-fill + 日度收益）
+python -m model.train_daily             # 日度训练 + 单次切分 OOS
+python -m model.walkforward_daily       # 日度 Walk-Forward
+
+# 6. 查看日度结果
+cat output/model/daily/training_summary.csv
+cat output/model/daily/walkforward_monthly_r2.csv
 ```
 
 ---
@@ -793,10 +801,12 @@ cat output/model/walkforward_monthly_r2.csv
 
 | 模型 | 总 R² | 预测 R² |
 |------|-------|---------|
-| Baseline K=3 restricted (全样本) | ~0.265 | ~0.137 |
-| Extended K=3 restricted (全样本) | ~0.332 | ~0.199 |
-| Baseline K=3 restricted (样外单次切分) | ~0.236 | ~0.117 |
-| Baseline K=3 restricted (Walk-Forward) | ~0.220 | ~0.092 |
-| Extended K=3 restricted (样外单次切分) | ~0.249 | ~0.251 |
+| Baseline K=3 restricted (全样本，月度) | ~0.265 | ~0.137 |
+| Extended K=3 restricted (全样本，月度) | ~0.332 | ~0.199 |
+| Baseline K=3 restricted (样外单次切分，月度) | ~0.236 | ~0.117 |
+| Baseline K=3 restricted (Walk-Forward，月度) | ~0.220 | ~0.092 |
+| Baseline K=3 restricted (全样本，**日度**) | ~0.180 | ~0.099 |
+| Baseline K=3 restricted (样外单次切分，**日度**) | ~0.150 | ~0.150 |
+| Baseline K=3 restricted (Walk-Forward，**日度**) | ~0.164 | ~0.164 |
 
 > 注: 由于 ALS 初始化依赖 PCA（特征分解结果可能因 LAPACK 版本略有不同），不同环境下的结果可能存在微小差异，但数量级和趋势应完全一致。

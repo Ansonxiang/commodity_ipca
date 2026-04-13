@@ -209,6 +209,39 @@ class DataManager:
 
         return monthly
 
+    def get_daily_panel(self, chars: list[str] | None = None) -> pd.DataFrame:
+        """
+        Build a daily panel: daily excess returns + monthly characteristics
+        (forward-filled within each month).
+
+        Monthly characteristics are already lagged by 1 month via get_monthly_panel(),
+        so the characteristics for trading days in month t come from month t-1.
+
+        Returns:
+            DataFrame [date, year_month, symbol, excess_ret, char1, char2, ...]
+        """
+        daily = self.get_daily_returns()[["date", "symbol", "excess_ret"]].copy()
+        daily["year_month"] = daily["date"].dt.to_period("M").astype(str)
+
+        # Get monthly chars (already lagged + preprocessed)
+        if chars is None:
+            chars = config.BASELINE_CHARS
+        monthly_panel = self.get_monthly_panel(chars=chars, lag_chars=True)
+        char_cols = [c for c in chars if c in monthly_panel.columns]
+
+        # Preprocess
+        monthly_panel = self.preprocess_characteristics(monthly_panel, char_cols)
+
+        # Keep only the join keys + characteristics
+        monthly_chars = monthly_panel[["year_month", "symbol"] + char_cols].copy()
+
+        # Merge: each trading day gets its month's (lagged) characteristics
+        panel = daily.merge(monthly_chars, on=["year_month", "symbol"], how="inner")
+        panel = panel.dropna(subset=["excess_ret"] + char_cols).reset_index(drop=True)
+        panel = panel.sort_values(["symbol", "date"]).reset_index(drop=True)
+
+        return panel
+
     # ──────────────────── Preprocessing ────────────────────
 
     @staticmethod
