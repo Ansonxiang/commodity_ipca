@@ -1,3 +1,6 @@
 __pycache__/
 output/
 .DS_Store
+*.tsv
+数据说明.txt
+output/factors/daily_short/
